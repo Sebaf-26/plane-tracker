@@ -14,6 +14,8 @@ import Compass from './components/Compass'
 import { squawkInfo } from './squawk'
 import { getSpecial } from './specialCallsigns'
 import WebhookSettings from './components/WebhookSettings'
+import Airports from './components/Airports'
+import { AIRPORTS } from './airports'
 
 const RECEIVER_LAT = import.meta.env.VITE_LAT ? parseFloat(import.meta.env.VITE_LAT) : 43.9
 const RECEIVER_LON = import.meta.env.VITE_LON ? parseFloat(import.meta.env.VITE_LON) : 10.2
@@ -516,6 +518,7 @@ export default function App() {
   const [sessionTrail, setSessionTrail] = useState([])
   const [showHistoryPanel, setShowHistoryPanel] = useState(false)
   const [showHistorical, setShowHistorical] = useState(false)
+  const [showAirports, setShowAirports] = useState(true)
   const [histSliderHours, setHistSliderHours] = useState(0) // 0 = ora, 24 = 24h fa
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false)
@@ -641,6 +644,7 @@ export default function App() {
             maxZoom={19}
           />
           <RangeCircles lat={RECEIVER_LAT} lon={RECEIVER_LON} />
+          {showAirports && <Airports airports={AIRPORTS} />}
           <CircleMarker
             center={[RECEIVER_LAT, RECEIVER_LON]}
             radius={7}
@@ -686,6 +690,22 @@ export default function App() {
             }}
           >
             🕓 Storico {showHistorical ? 'ON' : 'OFF'}
+          </button>
+
+          {/* Toggle aeroporti */}
+          <button
+            onClick={() => setShowAirports(v => !v)}
+            style={{
+              padding: '7px 13px', borderRadius: 20,
+              background: showAirports ? 'rgba(10,132,255,0.18)' : 'rgba(30,30,40,0.85)',
+              border: `1.5px solid ${showAirports ? 'rgba(10,132,255,0.5)' : 'rgba(255,255,255,0.15)'}`,
+              color: showAirports ? '#0a84ff' : 'var(--text3)',
+              fontSize: 12, fontWeight: 600, cursor: 'pointer',
+              fontFamily: 'var(--font)', backdropFilter: 'blur(8px)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            🛬 Aeroporti {showAirports ? 'ON' : 'OFF'}
           </button>
 
           {/* Badge sessione attiva */}
