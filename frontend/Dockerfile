@@ -5,6 +5,7 @@ RUN npm install
 COPY . .
 ARG VITE_LAT
 ARG VITE_LON
+ARG VITE_CARTO_KEY
 RUN npm run build
 
 FROM nginx:alpine

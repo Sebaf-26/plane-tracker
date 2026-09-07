@@ -20,6 +20,13 @@ import { AIRPORTS } from './airports'
 const RECEIVER_LAT = import.meta.env.VITE_LAT ? parseFloat(import.meta.env.VITE_LAT) : 43.9
 const RECEIVER_LON = import.meta.env.VITE_LON ? parseFloat(import.meta.env.VITE_LON) : 10.2
 
+// CARTO basemap: da agosto 2026 le tile richiedono una API key (gratis: https://carto.com/basemaps/apikey).
+// Senza key la mappa mostra il watermark "API KEY REQUIRED".
+const CARTO_KEY = import.meta.env.VITE_CARTO_KEY || ''
+const CARTO_TILE_URL =
+  'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png' +
+  (CARTO_KEY ? '?key=' + CARTO_KEY : '')
+
 function FlyTo({ plane }) {
   const map = useMap()
   const prev = useRef(null)
@@ -639,8 +646,8 @@ export default function App() {
       <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
         <MapContainer center={[RECEIVER_LAT, RECEIVER_LON]} zoom={8} style={{ height: '100%', width: '100%' }}>
           <TileLayer
-            url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-            attribution='&copy; <a href="https://carto.com">CARTO</a>'
+            url={CARTO_TILE_URL}
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
             maxZoom={19}
           />
           <RangeCircles lat={RECEIVER_LAT} lon={RECEIVER_LON} />

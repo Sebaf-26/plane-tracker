@@ -32,6 +32,7 @@ In Portainer → **Stacks** → **Add stack** → scegli **Repository**.
 | `UI_PORT` | Porta per il radar React (opzionale, default `8090`) | `8090` |
 | `TZ` | Timezone (opzionale, default `Europe/Rome`) | `Europe/Rome` |
 | `READSB_GAIN` | Guadagno SDR (opzionale, default `autogain`) | `autogain` |
+| `CARTO_KEY` | API key CARTO per le basemap ([gratis](https://carto.com/basemaps/apikey)) — senza, la mappa mostra "API KEY REQUIRED" | `cb1_...` |
 
 > Le coordinate non devono stare nel repo: inseriscile **solo** come env in Portainer.
 

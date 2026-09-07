@@ -93,6 +93,7 @@ services:
       args:
         VITE_LAT: ${READSB_LAT}
         VITE_LON: ${READSB_LON}
+        VITE_CARTO_KEY: ${CARTO_KEY:-}
     container_name: hydraplanes-frontend
     restart: unless-stopped
     ports:
