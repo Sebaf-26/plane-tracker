@@ -39,6 +39,7 @@ const PAYLOAD_FIELDS = [
   { key: 'include_squawk',     label: 'Squawk',               desc: 'codice transponder' },
   { key: 'include_photo',      label: 'Foto + dati aereo',    desc: 'immagine, tipo, operatore' },
   { key: 'include_map_link',   label: 'Link mappa',           desc: 'URL diretto alla sessione' },
+  { key: 'include_map_image',  label: 'Immagine della mappa', desc: 'PNG con scia e dati' },
   { key: 'include_session_id', label: 'Session ID',           desc: 'codice univoco sessione' },
 ]
 
@@ -58,6 +59,7 @@ const DEFAULT_CONFIG = {
   include_squawk: false,
   include_photo: true,
   include_map_link: true,
+  include_map_image: true,
   include_session_id: true,
   include_distance: true,
 }

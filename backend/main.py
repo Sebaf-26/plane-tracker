@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import hashlib
 import json
 import math
@@ -10,9 +11,11 @@ from datetime import datetime, timezone
 
 import logging
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+
+from card import render_card
 
 logging.basicConfig(
     level=logging.INFO,
@@ -108,6 +111,7 @@ DEFAULT_WEBHOOK_CONFIG = {
     "include_squawk": 0,
     "include_photo": 1,
     "include_map_link": 1,
+    "include_map_image": 1,
     "include_session_id": 1,
     "include_distance": 1,
 }
@@ -185,7 +189,8 @@ def init_db():
             include_photo       INTEGER NOT NULL DEFAULT 1,
             include_map_link    INTEGER NOT NULL DEFAULT 1,
             include_session_id  INTEGER NOT NULL DEFAULT 1,
-            include_distance    INTEGER NOT NULL DEFAULT 1
+            include_distance    INTEGER NOT NULL DEFAULT 1,
+            include_map_image   INTEGER NOT NULL DEFAULT 1
         );
 
         CREATE TABLE IF NOT EXISTS webhook_sent (
@@ -199,6 +204,11 @@ def init_db():
         con.execute("ALTER TABLE positions ADD COLUMN session_id TEXT")
         con.commit()
     except Exception:
+        pass  # colonna già esiste
+    try:
+        con.execute("ALTER TABLE webhook_config ADD COLUMN include_map_image INTEGER NOT NULL DEFAULT 1")
+        con.commit()
+    except sqlite3.OperationalError:
         pass  # colonna già esiste
     # Indice su session_id creato DOPO l'ALTER TABLE (evita "no such column" su DB vecchi)
     try:
@@ -239,6 +249,34 @@ async def _migrate_session_ids_bg():
         con.commit()
         con.close()
         await asyncio.sleep(0.1)
+
+# ---------------------------------------------------------------------------
+# Foto con la mappa
+# ---------------------------------------------------------------------------
+
+async def build_card(session_id, hex_code=None, flight=None, aircraft=None):
+    """PNG con mappa, scia e dati del volo. None se della sessione non c'è nessuna posizione."""
+    con = get_db()
+    points = [dict(r) for r in con.execute(
+        """SELECT hex, flight, lat, lon, alt_baro, gs, track, category
+           FROM positions WHERE session_id = ? AND lat IS NOT NULL ORDER BY ts ASC""",
+        (session_id,)
+    ).fetchall()]
+    if not points and aircraft and aircraft.get("lat") is not None:
+        points = [aircraft]
+    if not points:
+        con.close()
+        return None
+    hex_code = (hex_code or points[-1]["hex"]).lower()
+    flight = flight or next((p["flight"] for p in reversed(points) if p.get("flight")), None)
+    row = con.execute("SELECT * FROM aircraft_info WHERE hex = ?", (hex_code,)).fetchone()
+    con.close()
+    info = dict(row) if row else {"hex": hex_code}
+
+    receiver = (RECEIVER_LAT, RECEIVER_LON) if RECEIVER_LAT and RECEIVER_LON else None
+    last = points[-1]
+    distance = haversine_km(*receiver, last["lat"], last["lon"]) if receiver else None
+    return await render_card(points, receiver, flight, info, distance)
 
 # ---------------------------------------------------------------------------
 # Webhook
@@ -356,8 +394,16 @@ async def fire_webhook(hex_code, flight, session_id, aircraft, now_s, is_test=Fa
             if photo_row["type"]:         payload["tipo_aereo"]    = photo_row["type"]
             if photo_row["owner"]:        payload["operatore"]     = photo_row["owner"]
         else:
-            # fetch adsbdb + planespotters in background (non blocca il webhook)
-            asyncio.create_task(_fetch_and_cache_aircraft(hex_code.lower()))
+            # Primo avvistamento: aspetta i dati, servono all'avviso e alla foto con la mappa
+            try:
+                info = await asyncio.wait_for(_fetch_and_cache_aircraft(hex_code.lower()), 10)
+                for key, field in (("foto_url", "url_photo"), ("foto_thumb_url", "url_photo_thumb"),
+                                   ("registrazione", "registration"), ("tipo_aereo", "type"),
+                                   ("operatore", "owner")):
+                    if info.get(field):
+                        payload[key] = info[field]
+            except Exception as e:
+                print(f"[webhook] dati aereo non disponibili per {hex_code}: {e!r}", flush=True)
 
     if not is_test:
         # Registra invio per cooldown
@@ -372,6 +418,15 @@ async def fire_webhook(hex_code, flight, session_id, aircraft, now_s, is_test=Fa
     url = cfg["url"] if not is_test else cfg["url"]
     if not url:
         return
+
+    # Se la foto non riesce l'avviso parte lo stesso, senza "image"
+    if cfg["include_map_image"]:
+        try:
+            png = await asyncio.wait_for(build_card(session_id, hex_code, flight, aircraft), 20)
+            if png:
+                payload["image"] = base64.b64encode(png).decode()
+        except Exception as e:
+            print(f"[webhook] foto con la mappa non riuscita: {e!r}", flush=True)
 
     print(f"[webhook] FIRE {flight} (hex={hex_code}, session={session_id}) → {url}", flush=True)
     try:
@@ -631,6 +686,13 @@ def session_info(session_id: str):
         raise HTTPException(status_code=404, detail="Session not found")
     return dict(row)
 
+@app.get("/api/session/{session_id}/card.png")
+async def session_card(session_id: str):
+    png = await build_card(session_id)
+    if not png:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return Response(png, media_type="image/png")
+
 @app.get("/api/known")
 def known():
     log.debug("[API] GET /api/known")
@@ -786,6 +848,7 @@ class WebhookConfigIn(BaseModel):
     include_squawk: bool = False
     include_photo: bool = True
     include_map_link: bool = True
+    include_map_image: bool = True
     include_session_id: bool = True
     include_distance: bool = True
 
@@ -798,15 +861,15 @@ def save_webhook_config(cfg: WebhookConfigIn):
             callsign_prefixes,
             include_callsign, include_hex, include_position, include_altitude, include_speed,
             include_track, include_squawk, include_photo, include_map_link,
-            include_session_id, include_distance
-        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            include_session_id, include_distance, include_map_image
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         int(cfg.enabled), cfg.url, cfg.cooldown_min, cfg.max_distance_km,
         int(cfg.trigger_new_session), json.dumps(cfg.callsign_prefixes),
         int(cfg.include_callsign), int(cfg.include_hex), int(cfg.include_position),
         int(cfg.include_altitude), int(cfg.include_speed), int(cfg.include_track),
         int(cfg.include_squawk), int(cfg.include_photo), int(cfg.include_map_link),
-        int(cfg.include_session_id), int(cfg.include_distance),
+        int(cfg.include_session_id), int(cfg.include_distance), int(cfg.include_map_image),
     ))
     con.commit()
     con.close()

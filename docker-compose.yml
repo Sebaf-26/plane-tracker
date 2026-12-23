@@ -41,6 +41,7 @@ services:
       RECEIVER_LAT: ${READSB_LAT}
       RECEIVER_LON: ${READSB_LON}
       SITE_URL: "${SITE_URL:-}"
+      CARTO_KEY: "${CARTO_KEY:-}"
     volumes:
       - ${DB_HOST_PATH:-./data}:/data
     depends_on:
